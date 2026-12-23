@@ -103,7 +103,7 @@ input::-webkit-inner-spin-button{appearance:none}
 .tag.bad{background:#fde4e1;box-shadow:0 0 0 2px var(--alert)}
 .tag.bad.sel{background:var(--pick)}
 
-.empty{margin:auto;max-width:460px;padding:30px;text-align:left}
+.empty{margin:auto;max-width:600px;padding:30px;text-align:left}
 .empty h2{font-size:26px;line-height:1.35;margin:0 0 10px;letter-spacing:-.02em}
 .empty table{border-collapse:collapse;background:#fff;margin:14px 0;font-size:14px}
 .empty td,.empty th{border:1px solid var(--line);padding:4px 10px;font-weight:400}
@@ -177,7 +177,7 @@ input::-webkit-inner-spin-button{appearance:none}
         <input type="number" id="year" min="2000" max="2100" class="yr" aria-label="올해 학년도"><span>학년도</span>
         <input type="number" id="grade" min="1" max="5" class="gr" aria-label="올해 학년"><span>학년</span>
       </div>
-      <label class="check"><input type="checkbox" id="note"><span>비고 칸에 다문화 학생 표시하기</span></label>
+      <label class="check"><input type="checkbox" id="note"><span>비고 앞에 ‘다문화’ 자동으로 적기</span></label>
       <button class="btn go wide" id="hwpx">한글 파일(hwpx) 받기</button>
     </div>
   </aside>
@@ -196,8 +196,8 @@ input::-webkit-inner-spin-button{appearance:none}
       <h2>학생 명단을 올리면 이곳에 반별 이름표가 놓입니다</h2>
       <p>엑셀 첫 줄에 아래 제목이 있어야 합니다. 학년, 반, 번호는 모두 올해 것을 적습니다.</p>
       <table>
-        <tr><th>학년</th><th>반</th><th>번호</th><th>이름</th><th>성별</th><th>다문화유무</th><th>문제행동</th></tr>
-        <tr><td>4</td><td>1</td><td>1</td><td>홍길동</td><td>남</td><td>x</td><td>o</td></tr>
+        <tr><th>학년</th><th>반</th><th>번호</th><th>이름</th><th>성별</th><th>다문화유무</th><th>요주의학생</th><th>비고</th></tr>
+        <tr><td>4</td><td>1</td><td>1</td><td>홍길동</td><td>남</td><td>x</td><td>o</td><td></td></tr>
       </table>
       <p>명단은 이 컴퓨터 안에서만 처리하며 인터넷으로 보내지 않습니다.</p>
     </div>
@@ -262,15 +262,15 @@ function toStudents(rows){
   const h=rows.findIndex(r=>r.cells.some(c=>['이름','성명','학생이름'].includes(norm(c))));
   if(h<0) throw new Error('제목 줄에서 ‘이름’ 칸을 찾지 못했습니다. 첫 줄 제목을 양식과 같게 맞춰 주세요.');
   const head=Array.from(rows[h].cells,norm), col=f=>head.findIndex(f);
-  const cols={grade:col(x=>['학년','현재학년','올해학년'].includes(x)),ban:col(x=>['반','학급','현재반','이전반'].includes(x)),no:col(x=>x==='번호'),name:col(x=>['이름','성명','학생이름'].includes(x)),sex:col(x=>x==='성별'),multi:col(x=>x.includes('다문화')),prob:col(x=>x.includes('문제'))};
-  const label={grade:'학년',ban:'반',no:'번호',name:'이름',sex:'성별',multi:'다문화유무',prob:'문제행동'};
-  const missing=Object.keys(cols).filter(k=>k!=='grade'&&cols[k]<0).map(k=>'‘'+label[k]+'’');
+  const cols={grade:col(x=>['학년','현재학년','올해학년'].includes(x)),ban:col(x=>['반','학급','현재반','이전반'].includes(x)),no:col(x=>x==='번호'),name:col(x=>['이름','성명','학생이름'].includes(x)),sex:col(x=>x==='성별'),multi:col(x=>x.includes('다문화')),prob:col(x=>x.includes('요주의')||x.includes('문제')),memo:col(x=>x.includes('비고'))};
+  const label={grade:'학년',ban:'반',no:'번호',name:'이름',sex:'성별',multi:'다문화유무',prob:'요주의학생',memo:'비고'};
+  const missing=Object.keys(cols).filter(k=>k!=='grade'&&k!=='memo'&&cols[k]<0).map(k=>'‘'+label[k]+'’');
   if(missing.length) throw new Error('제목 줄에 '+missing.join(', ')+' 칸이 없습니다. 양식과 같게 맞춰 주세요.');
   const bad=[], out=[], seen=new Map(), grades=new Set();
   for(const {n,cells} of rows.slice(h+1)){
     const g=k=>cells[cols[k]]||'', low=k=>norm(g(k)).toLowerCase();
     if(!Object.keys(cols).some(k=>k!=='grade'&&g(k))) continue;
-    const s={id:out.length,ban:g('ban').replace(/반$/,''),no:g('no').replace(/번$/,''),name:g('name')};
+    const s={id:out.length,ban:g('ban').replace(/반$/,''),no:g('no').replace(/번$/,''),name:g('name'),memo:g('memo').replace(/_x000D_|\r/g,'').trim()};
     if(!s.name) bad.push(n+'행: 이름이 비어 있습니다.');
     if(cols.grade>=0){
       const y=low('grade').replace(/학년$/,'');
@@ -317,16 +317,16 @@ async function zip(files){
 }
 function excelForm(){
   const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',M='http://schemas.openxmlformats.org/spreadsheetml/2006/main',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',P='http://schemas.openxmlformats.org/package/2006/';
-  const row=(n,a,s)=>`<row r="${n}">${a.map((t,i)=>`<c r="${'ABCDEFG'[i]}${n}" t="inlineStr"${s?` s="${s}"`:''}><is><t>${xesc(t)}</t></is></c>`).join('')}</row>`;
+  const row=(n,a,s)=>`<row r="${n}">${a.map((t,i)=>`<c r="${'ABCDEFGH'[i]}${n}" t="inlineStr"${s?` s="${s}"`:''}><is><t>${xesc(t)}</t></is></c>`).join('')}</row>`;
   const dv=(ref,list,msg)=>`<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="입력 확인" error="${msg}" sqref="${ref}"><formula1>"${list}"</formula1></dataValidation>`;
-  const help=[['칸','적는 방법'],['학년','지금(올해) 학년. 숫자만 적습니다. 예: 4 (내년 5학년 반을 편성합니다)'],['반','지금(올해) 반. 숫자만 적습니다. 예: 1'],['번호','지금(올해) 번호. 숫자만 적습니다. 예: 5'],['이름','학생 이름'],['성별','남 또는 여'],['다문화유무','다문화(외국인) 학생이면 o, 아니면 x'],['문제행동','생활지도에 배려가 필요하면 o, 아니면 x'],['주의','한 파일에는 한 학년만 적어 주세요.'],['주의','‘학생명단’ 시트의 첫 줄 제목은 바꾸지 마세요.']];
+  const help=[['칸','적는 방법'],['학년','지금(올해) 학년. 숫자만 적습니다. 예: 4 (내년 5학년 반을 편성합니다)'],['반','지금(올해) 반. 숫자만 적습니다. 예: 1'],['번호','지금(올해) 번호. 숫자만 적습니다. 예: 5'],['이름','학생 이름'],['성별','남 또는 여'],['다문화유무','다문화(외국인) 학생이면 o, 아니면 x'],['요주의학생','생활지도에 배려가 필요하면 o, 아니면 x'],['비고','한글 파일의 비고 칸에 그대로 들어갈 내용. 없으면 비워 둡니다.'],['주의','한 파일에는 한 학년만 적어 주세요.'],['주의','‘학생명단’ 시트의 첫 줄 제목은 바꾸지 마세요.']];
   return zip([
     ['[Content_Types].xml',X+`<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels',X+`<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml',X+`<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="학생명단" sheetId="1" r:id="rId1"/><sheet name="작성방법" sheetId="2" r:id="rId2"/></sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels',X+`<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml',X+`<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF20493D"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf xfId="0"/><xf fontId="1" fillId="2" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs></styleSheet>`],
-    ['xl/worksheets/sheet1.xml',X+`<worksheet xmlns="${M}"><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="3" width="9" style="2" customWidth="1"/><col min="4" max="4" width="26" style="2" customWidth="1"/><col min="5" max="5" width="9" style="2" customWidth="1"/><col min="6" max="7" width="13" style="2" customWidth="1"/></cols><sheetData>${row(1,['학년','반','번호','이름','성별','다문화유무','문제행동'],1)}</sheetData><dataValidations count="3">${dv('A2:A500','1,2,3,4,5','올해 학년을 1~5로 적어 주세요.')}${dv('E2:E500','남,여','남 또는 여로 적어 주세요.')}${dv('F2:G500','o,x','o 또는 x로 적어 주세요.')}</dataValidations></worksheet>`],
+    ['xl/worksheets/sheet1.xml',X+`<worksheet xmlns="${M}"><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="3" width="9" style="2" customWidth="1"/><col min="4" max="4" width="26" style="2" customWidth="1"/><col min="5" max="5" width="9" style="2" customWidth="1"/><col min="6" max="7" width="13" style="2" customWidth="1"/><col min="8" max="8" width="40" customWidth="1"/></cols><sheetData>${row(1,['학년','반','번호','이름','성별','다문화유무','요주의학생','비고'],1)}</sheetData><dataValidations count="3">${dv('A2:A500','1,2,3,4,5','올해 학년을 1~5로 적어 주세요.')}${dv('E2:E500','남,여','남 또는 여로 적어 주세요.')}${dv('F2:G500','o,x','o 또는 x로 적어 주세요.')}</dataValidations></worksheet>`],
     ['xl/worksheets/sheet2.xml',X+`<worksheet xmlns="${M}"><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="62" customWidth="1"/></cols><sheetData>${help.map((r,i)=>row(i+1,r,i?0:1)).join('')}</sheetData></worksheet>`]
   ]);
 }
@@ -350,8 +350,10 @@ function hwpxSection(T,S){
     1:{w:[3800,6638,4364,10959,18883],head:3168,row:2798,avail:65500,cp:25,sm:T.small[0],hdr:[[2,run(14,'순번')],[2,run(14,'학생명')],[2,run(14,'성별')],[2,run(2,(Y+1)+'학년도 ')+run(3,'반  배정')],[2,run(1,'비 고')]]},
     2:{w:[2951,7204,3798,10230,19652],head:2731,row:2563,avail:59500,cp:28,sm:T.small[1],hdr:[[10,run(14,'순번')],[10,run(14,'학생명')],[10,run(14,'성별')],[10,run(18,Y+'학년도 학년 반')],[10,run(14,'비 고')]]}
   };
+  const noteOf=s=>{const m=s.memo||'';return S.note&&s.multi&&!/다문화|외국인/.test(m)?(m?'다문화, '+m:'다문화'):m;};
+  const memoLines=(t,w,size)=>t?t.split('\n').reduce((a,p)=>a+lines(p,w,size),0):0;
   const pages=(form,list)=>{
-    const f=F[form],need=list.map(s=>{const w=f.w[1]-282,n=total(s.name,w,1000);s={s,small:n>2};const k=s.small?total(s.s.name,w,800):n;return {...s,h:Math.max(1500,k*(s.small?800:1000)+500)};});
+    const f=F[form],need=list.map(s=>{const w=f.w[1]-282,n=total(s.name,w,1000);s={s,small:n>2};const k=s.small?total(s.s.name,w,800):n;const mw=f.w[4]-282,t=noteOf(s.s),m=memoLines(t,mw,1000),msm=m>3,mh=msm?memoLines(t,mw,800)*800:m*1000;return {...s,m,msm,h:Math.max(1500,k*(s.small?800:1000)+500,mh+500)};});
     const room=f.avail-f.head,out=[[]];let sum=0;
     const sumH=need.reduce((a,x)=>a+x.h,0),limit=sumH>room?sumH/Math.ceil(sumH/room)+1500:room;
     for(const x of need){if(sum+x.h>Math.min(limit,room)&&out.at(-1).length){out.push([]);sum=0;}out.at(-1).push(x);sum+=x.h;}
@@ -362,11 +364,11 @@ function hwpxSection(T,S){
     const rows=[f.hdr.map(([pp,r],c)=>cell(c,0,f.w[c],f.head,c===0?8:c===4?10:9,para(pp,r))).join('')];
     page.forEach((x,i)=>{
       const last=i===n-1,first=i===0,bf=c=>first?(c===0?13:c===4?14:16):last?(c===0?15:c===4?4:12):(c===0?11:c===4?7:6);
-      rows.push(values(x.s,x.no).map((t,c)=>cell(c,i+1,f.w[c],x.h,bf(c),c===1?parts(t).map(q=>para(23,run(x.small?f.sm:f.cp,xesc(q)))).join(''):para(c===0?2:24,run(c===0?5:25,xesc(t))))).join(''));
+      rows.push(values(x.s,x.no).map((t,c)=>cell(c,i+1,f.w[c],x.h,bf(c),c===1?parts(t).map(q=>para(23,run(x.small?f.sm:f.cp,xesc(q)))).join(''):c===4&&x.m>1?String(t).split('\n').map(q=>para(23,run(x.msm?T.small[0]:25,xesc(q)))).join(''):para(c===0?2:24,run(c===0?5:25,xesc(t))))).join(''));
     });
     return `<hp:tbl id="${++tid}" zOrder="${tid-1000}" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="NONE" repeatHeader="1" rowCnt="${n+1}" colCnt="5" cellSpacing="0" borderFillIDRef="2" noAdjust="0"><hp:sz width="${f.w.reduce((a,b)=>a+b)}" widthRelTo="ABSOLUTE" height="${H}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="140" right="140" top="0" bottom="140"/><hp:inMargin left="140" right="140" top="140" bottom="140"/>${rows.map(r=>`<hp:tr>${r}</hp:tr>`).join('')}</hp:tbl>`;
   };
-  const num=l=>[count(l,s=>s.sex==='M'),count(l,s=>s.sex==='F'),l.length], sex=s=>s.sex==='M'?'남':'여', note=s=>S.note&&s.multi?'다문화':'';
+  const num=l=>[count(l,s=>s.sex==='M'),count(l,s=>s.sex==='F'),l.length], sex=s=>s.sex==='M'?'남':'여', note=s=>noteOf(s);
   let body='',first=true;
   const all=[...S.students].sort(byOld);
   for(const ban of [...new Set(all.map(s=>s.ban))]){
@@ -431,7 +433,7 @@ function peersOf(students,groups){
   return p.map(s=>[...s]);
 }
 /* ===== 자동 배정: 무작위로 시작해 학생을 옮기고 맞바꾸며 점수를 낮춘다(담금질 기법) =====
-   우선순위: 같은 반 금지 > 직접 입력한 인원 > 전체 인원 > 성별·다문화·문제행동 > 현재 반 섞기 */
+   우선순위: 같은 반 금지 > 직접 입력한 인원 > 전체 인원 > 성별·다문화·요주의학생 > 현재 반 섞기 */
 function assign(students,K,targets,groups,mix,rand=Math.random){
   const N=students.length, G=goals(students,K,targets), peers=peersOf(students,groups);
   const bans=[...new Set(students.map(s=>s.ban))], B=bans.length, ban=students.map(s=>bans.indexOf(s.ban));
@@ -490,7 +492,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const S={students:[],K:4,targets:[],groups:[],cls:[],mix:true,file:'',year:new Date().getFullYear()-(new Date().getMonth()<2?1:0),grade:4,note:false};
 let sel=new Set(), draft=[], undo=[], dirty=false, lastCounts=null, dragging=null;
-const ROWS=[['T','전체'],['M','남자'],['F','여자'],['K','한국인'],['D','다문화'],['P','문제행동']];
+const ROWS=[['T','전체'],['M','남자'],['F','여자'],['K','한국인'],['D','다문화'],['P','요주의학생']];
 const from=s=>[s.ban,s.no].filter(Boolean).join('-');
 const who=i=>`${S.students[i].name}(${from(S.students[i])})`;
 
@@ -534,12 +536,12 @@ function renderBoard(){
     const n=cs[c][k], t=S.targets[c][k], off=placed&&t!=null&&t!==n, ping=lastCounts&&lastCounts.length===K&&lastCounts[c][k]!==n;
     return `<td class="${off?'off ':''}${ping?'ping':''}">${n}${off?` <small>목표 ${t}</small>`:''}</td>`;
   };
-  const tag=s=>`<button class="tag ${s.sex}${sel.has(s.id)?' sel':''}${bad.has(s.id)?' bad':''}" draggable="true" data-id="${s.id}" aria-pressed="${sel.has(s.id)}" aria-label="${esc(who(s.id))}, ${s.sex==='M'?'남자':'여자'}${s.multi?', 다문화':''}${s.prob?', 문제행동':''}${bad.has(s.id)?', 같은 반 금지 학생과 함께 있음':''}">`+
-    `<span class="nm">${esc(s.name)}</span><span class="from">${esc(from(s))}</span>${s.multi?'<span class="mark d" title="다문화">다</span>':''}${s.prob?'<span class="mark p" title="문제행동">행</span>':''}</button>`;
+  const tag=s=>`<button class="tag ${s.sex}${sel.has(s.id)?' sel':''}${bad.has(s.id)?' bad':''}" draggable="true" data-id="${s.id}"${s.memo?` title="비고: ${esc(s.memo)}"`:''} aria-pressed="${sel.has(s.id)}" aria-label="${esc(who(s.id))}, ${s.sex==='M'?'남자':'여자'}${s.multi?', 다문화':''}${s.prob?', 요주의학생':''}${s.memo?', 비고 '+esc(s.memo):''}${bad.has(s.id)?', 같은 반 금지 학생과 함께 있음':''}">`+
+    `<span class="nm">${esc(s.name)}</span><span class="from">${esc(from(s))}</span>${s.multi?'<span class="mark d" title="다문화">다</span>':''}${s.prob?'<span class="mark p" title="요주의학생">요</span>':''}</button>`;
   const sc=$('scroll'), pos=[sc.scrollLeft,sc.scrollTop], focus=document.activeElement?.dataset?.id;
   sc.innerHTML=`<table class="board" style="min-width:${220+164*(K+(un.length?1:0))}px"><thead><tr><th class="cname"></th>${un.length?'<th class="cname" scope="col">미배정</th>':''}${cs.map((_,c)=>`<th class="cname" scope="col">${cn(c)}</th>`).join('')}<th class="sum" scope="col">합계</th><th class="sum" scope="col">차이</th></tr>`+
     ROWS.map(([k,label])=>{const v=cs.map(x=>x[k]);return `<tr class="${k==='T'?'total':''}"><th scope="row">${label}</th>${un.length?`<td>${counts(un)[k]}</td>`:''}${v.map((_,c)=>cell(c,k)).join('')}<td class="sum">${tot[k]}</td><td class="sum">${Math.max(...v)-Math.min(...v)}</td></tr>`;}).join('')+
-    `</thead><tbody><tr><td class="blank"><ul class="legend"><li><i style="background:var(--boy)"></i>남자</li><li><i style="background:var(--girl)"></i>여자</li><li><span class="mark d">다</span> 다문화</li><li><span class="mark p">행</span> 문제행동</li></ul></td>${un.length?`<td data-drop="-1">${sorted(un).map(tag).join('')}</td>`:''}`+
+    `</thead><tbody><tr><td class="blank"><ul class="legend"><li><i style="background:var(--boy)"></i>남자</li><li><i style="background:var(--girl)"></i>여자</li><li><span class="mark d">다</span> 다문화</li><li><span class="mark p">요</span> 요주의학생</li></ul></td>${un.length?`<td data-drop="-1">${sorted(un).map(tag).join('')}</td>`:''}`+
     cs.map((_,c)=>`<td data-drop="${c}">${sorted(inClass(c)).map(tag).join('')}</td>`).join('')+'<td class="blank" colspan="2"></td></tr></tbody></table>';
   sc.scrollLeft=pos[0]; sc.scrollTop=pos[1];
   if(focus!=null) sc.querySelector(`[data-id="${focus}"]`)?.focus({preventScroll:true});
@@ -613,7 +615,7 @@ async function loadWork(f){
     const n=d.students?.length, idOk=i=>Number.isInteger(i)&&i>=0&&i<n;
     if(d.app!=='학급편성'||!n||d.cls.length!==n||!(d.K>=2&&d.K<=14)||d.targets.length!==d.K||!d.cls.every(c=>c===-1||(Number.isInteger(c)&&c<d.K&&c>=0))||!d.groups.every(g=>g.every(idOk))||!d.students.every((s,i)=>s.id===i&&(s.sex==='M'||s.sex==='F'))) throw 0;
     for(const k of Object.keys(S)) if(k in d) S[k]=d[k];
-    S.year=Math.floor(+S.year)||new Date().getFullYear(); S.grade=Math.min(5,Math.max(1,Math.floor(+S.grade)||4)); S.note=!!S.note;
+    S.year=Math.floor(+S.year)||new Date().getFullYear(); S.grade=Math.min(5,Math.max(1,Math.floor(+S.grade)||4)); S.note=!!S.note; S.students.forEach(s=>s.memo=typeof s.memo==='string'?s.memo:'');
     sel.clear();draft=[];undo=[];dirty=false;lastCounts=null; render();
   }catch{fail('이 프로그램에서 저장한 작업 파일이 아닙니다. ‘작업 저장’으로 받은 .json 파일을 골라 주세요.');}
 }
