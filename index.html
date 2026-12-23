@@ -134,7 +134,7 @@ input::-webkit-inner-spin-button{appearance:none}
 <body>
 <div class="app">
   <aside class="side" aria-label="편성 조건">
-    <h1>학급 편성</h1>
+    <h1 id="title">학급 편성</h1>
     <div class="drop" id="drop">
       <button class="btn go" id="pickFile">학생 명단 엑셀 올리기</button>
       <button class="link" id="excelForm">엑셀 양식 내려받기</button>
@@ -194,10 +194,10 @@ input::-webkit-inner-spin-button{appearance:none}
     </div>
     <div class="empty" id="empty">
       <h2>학생 명단을 올리면 이곳에 반별 이름표가 놓입니다</h2>
-      <p>엑셀 첫 줄에 아래 제목이 있어야 합니다.</p>
+      <p>엑셀 첫 줄에 아래 제목이 있어야 합니다. 학년, 반, 번호는 모두 올해 것을 적습니다.</p>
       <table>
-        <tr><th>반</th><th>번호</th><th>이름</th><th>성별</th><th>다문화유무</th><th>문제행동</th></tr>
-        <tr><td>1</td><td>1</td><td>홍길동</td><td>남</td><td>x</td><td>o</td></tr>
+        <tr><th>학년</th><th>반</th><th>번호</th><th>이름</th><th>성별</th><th>다문화유무</th><th>문제행동</th></tr>
+        <tr><td>4</td><td>1</td><td>1</td><td>홍길동</td><td>남</td><td>x</td><td>o</td></tr>
       </table>
       <p>명단은 이 컴퓨터 안에서만 처리하며 인터넷으로 보내지 않습니다.</p>
     </div>
@@ -262,16 +262,21 @@ function toStudents(rows){
   const h=rows.findIndex(r=>r.cells.some(c=>['이름','성명','학생이름'].includes(norm(c))));
   if(h<0) throw new Error('제목 줄에서 ‘이름’ 칸을 찾지 못했습니다. 첫 줄 제목을 양식과 같게 맞춰 주세요.');
   const head=Array.from(rows[h].cells,norm), col=f=>head.findIndex(f);
-  const cols={ban:col(x=>['반','학급','현재반','이전반'].includes(x)),no:col(x=>x==='번호'),name:col(x=>['이름','성명','학생이름'].includes(x)),sex:col(x=>x==='성별'),multi:col(x=>x.includes('다문화')),prob:col(x=>x.includes('문제'))};
-  const label={ban:'반',no:'번호',name:'이름',sex:'성별',multi:'다문화유무',prob:'문제행동'};
-  const missing=Object.keys(cols).filter(k=>cols[k]<0).map(k=>'‘'+label[k]+'’');
+  const cols={grade:col(x=>['학년','현재학년','올해학년'].includes(x)),ban:col(x=>['반','학급','현재반','이전반'].includes(x)),no:col(x=>x==='번호'),name:col(x=>['이름','성명','학생이름'].includes(x)),sex:col(x=>x==='성별'),multi:col(x=>x.includes('다문화')),prob:col(x=>x.includes('문제'))};
+  const label={grade:'학년',ban:'반',no:'번호',name:'이름',sex:'성별',multi:'다문화유무',prob:'문제행동'};
+  const missing=Object.keys(cols).filter(k=>k!=='grade'&&cols[k]<0).map(k=>'‘'+label[k]+'’');
   if(missing.length) throw new Error('제목 줄에 '+missing.join(', ')+' 칸이 없습니다. 양식과 같게 맞춰 주세요.');
-  const bad=[], out=[], seen=new Map();
+  const bad=[], out=[], seen=new Map(), grades=new Set();
   for(const {n,cells} of rows.slice(h+1)){
     const g=k=>cells[cols[k]]||'', low=k=>norm(g(k)).toLowerCase();
-    if(!Object.keys(cols).some(k=>g(k))) continue;
+    if(!Object.keys(cols).some(k=>k!=='grade'&&g(k))) continue;
     const s={id:out.length,ban:g('ban').replace(/반$/,''),no:g('no').replace(/번$/,''),name:g('name')};
     if(!s.name) bad.push(n+'행: 이름이 비어 있습니다.');
+    if(cols.grade>=0){
+      const y=low('grade').replace(/학년$/,'');
+      if(/^[1-5]$/.test(y)) grades.add(+y);
+      else bad.push(n+'행 '+s.name+': 학년은 올해 학년을 1~5로 적어 주세요. (지금 값: '+(g('grade')||'빈칸')+')');
+    }
     s.sex=BOY.includes(low('sex'))?'M':GIRL.includes(low('sex'))?'F':null;
     if(!s.sex) bad.push(n+'행 '+s.name+': 성별은 남 또는 여로 적어 주세요. (지금 값: '+(g('sex')||'빈칸')+')');
     for(const k of ['multi','prob']){
@@ -285,7 +290,8 @@ function toStudents(rows){
   }
   if(bad.length) throw new Error('명단에서 고칠 곳이 '+bad.length+'군데 있습니다.\n'+bad.slice(0,12).join('\n')+(bad.length>12?'\n외 '+(bad.length-12)+'군데':''));
   if(!out.length) throw new Error('제목 줄 아래에 학생이 없습니다.');
-  return out;
+  if(grades.size>1) throw new Error('명단에 '+[...grades].sort().join(', ')+'학년이 섞여 있습니다. 학년마다 엑셀 파일을 따로 만들어 올려 주세요.');
+  return {students:out,grade:[...grades][0]||null};
 }
 
 /* ===== 파일 만들기: zip, 엑셀 양식, 한글(hwpx) ===== */
@@ -311,17 +317,17 @@ async function zip(files){
 }
 function excelForm(){
   const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',M='http://schemas.openxmlformats.org/spreadsheetml/2006/main',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',P='http://schemas.openxmlformats.org/package/2006/';
-  const row=(n,a,s)=>`<row r="${n}">${a.map((t,i)=>`<c r="${'ABCDEF'[i]}${n}" t="inlineStr"${s?` s="${s}"`:''}><is><t>${xesc(t)}</t></is></c>`).join('')}</row>`;
+  const row=(n,a,s)=>`<row r="${n}">${a.map((t,i)=>`<c r="${'ABCDEFG'[i]}${n}" t="inlineStr"${s?` s="${s}"`:''}><is><t>${xesc(t)}</t></is></c>`).join('')}</row>`;
   const dv=(ref,list,msg)=>`<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="입력 확인" error="${msg}" sqref="${ref}"><formula1>"${list}"</formula1></dataValidation>`;
-  const help=[['칸','적는 방법'],['반','지금(올해) 반. 숫자만 적습니다. 예: 1'],['번호','지금(올해) 번호. 숫자만 적습니다. 예: 5'],['이름','학생 이름'],['성별','남 또는 여'],['다문화유무','다문화(외국인) 학생이면 o, 아니면 x'],['문제행동','생활지도에 배려가 필요하면 o, 아니면 x'],['주의','‘학생명단’ 시트의 첫 줄 제목은 바꾸지 마세요.']];
+  const help=[['칸','적는 방법'],['학년','지금(올해) 학년. 숫자만 적습니다. 예: 4 (내년 5학년 반을 편성합니다)'],['반','지금(올해) 반. 숫자만 적습니다. 예: 1'],['번호','지금(올해) 번호. 숫자만 적습니다. 예: 5'],['이름','학생 이름'],['성별','남 또는 여'],['다문화유무','다문화(외국인) 학생이면 o, 아니면 x'],['문제행동','생활지도에 배려가 필요하면 o, 아니면 x'],['주의','한 파일에는 한 학년만 적어 주세요.'],['주의','‘학생명단’ 시트의 첫 줄 제목은 바꾸지 마세요.']];
   return zip([
     ['[Content_Types].xml',X+`<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels',X+`<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml',X+`<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="학생명단" sheetId="1" r:id="rId1"/><sheet name="작성방법" sheetId="2" r:id="rId2"/></sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels',X+`<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml',X+`<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF20493D"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf xfId="0"/><xf fontId="1" fillId="2" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf xfId="0" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs></styleSheet>`],
-    ['xl/worksheets/sheet1.xml',X+`<worksheet xmlns="${M}"><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="9" style="2" customWidth="1"/><col min="3" max="3" width="26" style="2" customWidth="1"/><col min="4" max="4" width="9" style="2" customWidth="1"/><col min="5" max="6" width="13" style="2" customWidth="1"/></cols><sheetData>${row(1,['반','번호','이름','성별','다문화유무','문제행동'],1)}</sheetData><dataValidations count="2">${dv('D2:D500','남,여','남 또는 여로 적어 주세요.')}${dv('E2:F500','o,x','o 또는 x로 적어 주세요.')}</dataValidations></worksheet>`],
-    ['xl/worksheets/sheet2.xml',X+`<worksheet xmlns="${M}"><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="52" customWidth="1"/></cols><sheetData>${help.map((r,i)=>row(i+1,r,i?0:1)).join('')}</sheetData></worksheet>`]
+    ['xl/worksheets/sheet1.xml',X+`<worksheet xmlns="${M}"><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="3" width="9" style="2" customWidth="1"/><col min="4" max="4" width="26" style="2" customWidth="1"/><col min="5" max="5" width="9" style="2" customWidth="1"/><col min="6" max="7" width="13" style="2" customWidth="1"/></cols><sheetData>${row(1,['학년','반','번호','이름','성별','다문화유무','문제행동'],1)}</sheetData><dataValidations count="3">${dv('A2:A500','1,2,3,4,5','올해 학년을 1~5로 적어 주세요.')}${dv('E2:E500','남,여','남 또는 여로 적어 주세요.')}${dv('F2:G500','o,x','o 또는 x로 적어 주세요.')}</dataValidations></worksheet>`],
+    ['xl/worksheets/sheet2.xml',X+`<worksheet xmlns="${M}"><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="62" customWidth="1"/></cols><sheetData>${help.map((r,i)=>row(i+1,r,i?0:1)).join('')}</sheetData></worksheet>`]
   ]);
 }
 /* 한글 문서: 학교 양식(기초 자료표, 반편성표)의 글자 모양·테두리·칸 너비를 그대로 쓴다. HWP 단위 1/7200인치 */
@@ -504,7 +510,7 @@ function render(){
   $('save').disabled=!has; $('undo').disabled=!undo.length;
   if(!has) return;
   $('k').value=S.K; $('mix').checked=S.mix; $('year').value=S.year; $('grade').value=S.grade; $('note').checked=S.note;
-  renderTargets(); renderGroups(); renderBoard(); renderStatus(); renderHwpx(); renderBar();
+  renderTargets(); renderGroups(); renderBoard(); renderStatus(); renderGrade(); renderHwpx(); renderBar();
 }
 function placeholders(){
   const G=goals(S.students,S.K,S.targets);
@@ -539,10 +545,14 @@ function renderBoard(){
   if(focus!=null) sc.querySelector(`[data-id="${focus}"]`)?.focus({preventScroll:true});
   lastCounts=cs;
 }
+function renderGrade(){
+  $('fileInfo').textContent=`${S.file} (${S.students.length}명)`;
+  $('title').textContent=`${S.year+1}학년도 ${S.grade+1}학년 학급 편성`;
+}
 function renderHwpx(){
   const un=inClass(-1).length, old=new Set(S.students.map(s=>s.ban)).size;
   $('hwpx').disabled=un>0;
-  $('hwpxInfo').textContent=un?'모든 학생의 반이 정해지면 받을 수 있습니다.':`올해 ${old}개 반의 기초 자료표와 내년 ${S.K}개 반의 반편성표를 한 파일에 담습니다.`;
+  $('hwpxInfo').textContent=un?'모든 학생의 반이 정해지면 받을 수 있습니다.':`올해 ${S.grade}학년 ${old}개 반의 기초 자료표와 내년 ${S.grade+1}학년 ${S.K}개 반의 반편성표를 한 파일에 담습니다.`;
 }
 function renderStatus(){
   const un=inClass(-1).length, msgs=impossible(S.students,S.K,S.targets,S.groups);
@@ -590,10 +600,10 @@ const okToReplace=()=>!S.students.length||!dirty||confirm('지금 편성한 내�
 async function loadExcel(f){
   if(!f||!okToReplace()) return; fail('');
   try{
-    const st=toStudents(await readXlsx(await f.arrayBuffer()));
-    Object.assign(S,{students:st,targets:Array.from({length:S.K},()=>({})),groups:[],cls:st.map(()=>-1),file:f.name});
+    const {students:st,grade}=toStudents(await readXlsx(await f.arrayBuffer()));
+    Object.assign(S,{students:st,targets:Array.from({length:S.K},()=>({})),groups:[],cls:st.map(()=>-1),file:f.name}); if(grade) S.grade=grade;
     sel.clear();draft=[];undo=[];dirty=false;lastCounts=null;
-    $('fileInfo').textContent=`${f.name} (${st.length}명)`; $('search').value='';search(); render();
+    $('search').value='';search(); render();
   }catch(e){fail(e.message);}
 }
 async function loadWork(f){
@@ -604,7 +614,7 @@ async function loadWork(f){
     if(d.app!=='학급편성'||!n||d.cls.length!==n||!(d.K>=2&&d.K<=14)||d.targets.length!==d.K||!d.cls.every(c=>c===-1||(Number.isInteger(c)&&c<d.K&&c>=0))||!d.groups.every(g=>g.every(idOk))||!d.students.every((s,i)=>s.id===i&&(s.sex==='M'||s.sex==='F'))) throw 0;
     for(const k of Object.keys(S)) if(k in d) S[k]=d[k];
     S.year=Math.floor(+S.year)||new Date().getFullYear(); S.grade=Math.min(5,Math.max(1,Math.floor(+S.grade)||4)); S.note=!!S.note;
-    sel.clear();draft=[];undo=[];dirty=false;lastCounts=null; $('fileInfo').textContent=`${S.file} (${n}명)`; render();
+    sel.clear();draft=[];undo=[];dirty=false;lastCounts=null; render();
   }catch{fail('이 프로그램에서 저장한 작업 파일이 아닙니다. ‘작업 저장’으로 받은 .json 파일을 골라 주세요.');}
 }
 
@@ -618,8 +628,8 @@ function download(blob,name){
 }
 $('excelForm').onclick=async()=>download(await excelForm(),'학생 등록 엑셀양식(학급편성).xlsx');
 $('hwpx').onclick=async()=>{fail('');try{download(await hwpx($('hwpxForm').textContent,S),`${S.year+1}학년도 ${S.grade+1}학년 반편성.hwpx`);}catch(e){fail('한글 파일을 만들지 못했습니다. '+e.message);}};
-$('year').onchange=e=>{const v=Math.floor(+e.target.value);if(v>=2000&&v<=2100){S.year=v;dirty=true;}e.target.value=S.year;};
-$('grade').onchange=e=>{const v=Math.floor(+e.target.value);if(v>=1&&v<=5){S.grade=v;dirty=true;}e.target.value=S.grade;};
+$('year').onchange=e=>{const v=Math.floor(+e.target.value);if(v>=2000&&v<=2100){S.year=v;dirty=true;renderGrade();}e.target.value=S.year;};
+$('grade').onchange=e=>{const v=Math.floor(+e.target.value);if(v>=1&&v<=5){S.grade=v;dirty=true;renderGrade();renderHwpx();}e.target.value=S.grade;};
 $('note').onchange=e=>{S.note=e.target.checked;dirty=true;};
 $('save').onclick=()=>{
   const d=new Date(), p=n=>String(n).padStart(2,'0');
